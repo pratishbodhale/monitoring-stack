@@ -1,0 +1,125 @@
+# Monitoring Stack with Prometheus, Grafana, and Exporters
+# This stack provides complete system and container monitoring capabilities
+
+version: '3.8'
+
+services:
+  # Prometheus - Metrics collection and storage
+  # Scrapes metrics from exporters and stores time-series data
+  # Web UI available at http://localhost:9090
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml  # Prometheus configuration
+      - prometheus_data:/prometheus  # Persistent storage for metrics
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'  # Enable reload via API
+    ports:
+      - "9090:9090"
+    networks:
+      - monitoring
+
+  # Node Exporter - System metrics exporter
+  # Collects hardware and OS metrics (CPU, memory, disk, network)
+  # Metrics available at http://localhost:9100/metrics
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    restart: unless-stopped
+    volumes:
+      - /proc:/host/proc:ro  # Access to process information
+      - /sys:/host/sys:ro  # Access to system information
+      - /:/rootfs:ro  # Access to root filesystem
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    ports:
+      - "9100:9100"
+    networks:
+      - monitoring
+
+  # Grafana - Visualization and dashboards
+  # Web UI available at http://localhost:3000
+  # Default credentials should be set via environment variables below
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    user: "472"  # Run as grafana user
+    volumes:
+      - grafana_data:/var/lib/grafana  # Persistent storage for dashboards and config
+      - ./grafana/provisioning:/etc/grafana/provisioning  # Auto-provision datasources and dashboards
+    environment:
+      # IMPORTANT: Set these in a .env file or pass as environment variables
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-password}
+      - GF_USERS_ALLOW_SIGN_UP=false  # Disable user registration
+      - GF_PATHS_PROVISIONING=/etc/grafana/provisioning
+      # Optional: Configure for reverse proxy setup (defaults to local access)
+      - GF_SERVER_ROOT_URL=${GRAFANA_ROOT_URL:-http://localhost:3000}
+      - GF_SERVER_SERVE_FROM_SUB_PATH=${GRAFANA_SERVE_FROM_SUB_PATH:-false}
+    ports:
+      - "3000:3000"
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+
+  # cAdvisor - Container metrics exporter
+  # Collects resource usage and performance data from Docker containers
+  # Web UI available at http://localhost:9091
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: cadvisor
+    restart: unless-stopped
+    privileged: true  # Required for full container access
+    command:
+      - '--housekeeping_interval=10s'  # Metrics collection interval
+      - '--max_housekeeping_interval=60s'
+      - '--disable_metrics=disk,diskIO,tcp,udp,percpu,sched,process,hugetlb,referenced_memory,cpu_topology,resctrl'
+      - '--docker_only=true'  # Monitor only Docker containers
+    devices:
+      - /dev/kmsg:/dev/kmsg  # Access to kernel messages
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro  # Access to Docker data
+      - /cgroup:/cgroup:ro  # Access to cgroup information
+    ports:
+      - "9091:8080"
+    networks:
+      - monitoring
+
+  # Raspberry Pi Temperature Exporter (OPTIONAL)
+  # Monitors ARM CPU temperature and other hardware metrics
+  # Metrics available at http://localhost:9243/metrics
+  # Note: Only works on ARM architecture (Raspberry Pi)
+  # Enable by setting ENABLE_RPI_EXPORTER=true in .env or run: docker compose --profile rpi up
+  rpi-temp-exporter:
+    image: carlosedp/arm_exporter:latest
+    container_name: rpi-temp-exporter
+    restart: unless-stopped
+    privileged: true  # Required for hardware sensor access
+    ports:
+      - "9243:9243"
+    networks:
+      - monitoring
+    profiles:
+      - rpi
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus_data:  # Stores Prometheus time-series database
+  grafana_data:  # Stores Grafana dashboards and configuration

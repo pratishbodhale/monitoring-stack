@@ -1,0 +1,12 @@
+# Grafana Datasource Provisioning Configuration
+# Auto-configures Prometheus as a datasource when Grafana starts
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus  # Datasource type
+    access: proxy  # Proxy mode: requests go through Grafana backend
+    url: http://prometheus:9090  # Prometheus service URL (using Docker network)
+    isDefault: true  # Set as default datasource for queries
+    editable: true  # Allow editing in Grafana UI
